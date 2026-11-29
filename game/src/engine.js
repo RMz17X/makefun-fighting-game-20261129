@@ -1,88 +1,90 @@
-// Duel Senja — the fight itself. No DOM, no canvas: a pure state machine
-// over two fighters, so node can run it headless and the browser draws it.
+// Duel Senja — the fight itself. No DOM here: this file runs in node too,
+// so the headless tests import it directly.
 //
-// One frame = one call to step(inputs), inputs being one object per fighter:
-// { left, right, jump, block, jab, kick, heavy, special } where the attack
-// fields are true only on the frame the button was pressed (edge-triggered
-// by input.js, or by a test script). Phases: intro -> fight -> roundEnd ->
-// intro ... -> matchEnd. The renderer only reads fields, never mutates.
-import { STAGE, MOVES, FIGHTERS, PROJECTILE, HITSTOP, GRAVITY, MAX_FALL } from "./config.js";
+// Phases: intro (60 frames, banner ROUND n) -> fight (banner FIGHT!) ->
+// roundEnd (150 frames) -> next round intro, or matchEnd once a fighter
+// has 2 round wins. Fighter x/y are the feet; y grows downwards.
+import {
+  STAGE, MOVES, PROJECTILE, HITSTOP, GRAVITY, MAX_FALL,
+  ROUND_SECONDS, ROUNDS_TO_WIN, INTRO_FRAMES, ROUND_END_FRAMES,
+} from './config.js';
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export function makeFighter(def, x, facing) {
   return {
-    def, x, y: STAGE.groundY, vx: 0, vy: 0, facing,
+    def, name: def.name,
+    x, y: STAGE.groundY, vx: 0, vy: 0, facing,
     hp: def.hp, meter: 0, roundsWon: 0,
-    state: "idle", stateT: 0, stunLen: 0,
-    move: null, moveT: 0, hasHit: false,
-    air: false, flash: 0,
+    state: 'idle', stateT: 0, move: null, moveT: 0, hasHit: false,
+    air: false, flash: 0, stunLen: 0,
+    w: def.width, h: def.height,
   };
 }
 
 export class Fight {
-  constructor(p1Id = "kala", p2Id = "sari") {
-    this.fighters = [
-      makeFighter(FIGHTERS[p1Id], 300, 1),
-      makeFighter(FIGHTERS[p2Id], STAGE.w - 300, -1),
-    ];
-    this.projectiles = [];
-    this.sparks = [];
+  constructor(def1, def2) {
+    this.def1 = def1;
+    this.def2 = def2;
+    this.p1 = makeFighter(def1, 380, 1);
+    this.p2 = makeFighter(def2, 580, -1);
     this.round = 1;
-    this.phase = "intro";
+    this.phase = 'intro';
     this.phaseT = 0;
-    this.timer = STAGE.roundTimeSec * 60;
+    this.timer = ROUND_SECONDS * 60;
     this.hitstop = 0;
     this.shake = 0;
+    this.sparks = [];
+    this.projectiles = [];
     this.banner = `ROUND ${this.round}`;
-    this.bannerSub = "";
+    this.bannerSub = '';
     this.winner = null;
-    this.frame = 0;
+    this.roundReplay = false;
   }
 
   startRound() {
-    const [a, b] = this.fighters;
-    a.x = 300; b.x = STAGE.w - 300;
-    for (const f of this.fighters) {
-      f.y = STAGE.groundY; f.vx = 0; f.vy = 0; f.air = false;
-      f.hp = f.def.hp; f.meter = 0;
-      f.state = "idle"; f.stateT = 0; f.move = null; f.moveT = 0; f.flash = 0;
-    }
-    this.projectiles = [];
-    this.sparks = [];
-    this.timer = STAGE.roundTimeSec * 60;
-    this.phase = "intro";
+    const w1 = this.p1.roundsWon;
+    const w2 = this.p2.roundsWon;
+    this.p1 = makeFighter(this.def1, 380, 1);
+    this.p2 = makeFighter(this.def2, 580, -1);
+    this.p1.roundsWon = w1;
+    this.p2.roundsWon = w2;
+    this.phase = 'intro';
     this.phaseT = 0;
+    this.timer = ROUND_SECONDS * 60;
+    this.hitstop = 0;
+    this.shake = 0;
+    this.sparks = [];
+    this.projectiles = [];
     this.banner = `ROUND ${this.round}`;
-    this.bannerSub = "";
-    this.winner = null;
+    this.bannerSub = '';
+    this.roundReplay = false;
   }
 
   step(inputs) {
-    this.frame++;
+    this.updateSparks();
+    if (this.hitstop > 0) { this.hitstop--; return; }
     if (this.shake > 0) this.shake--;
-    for (const s of this.sparks) s.life--;
-    this.sparks = this.sparks.filter((s) => s.life > 0);
-
-    if (this.hitstop > 0) {
-      this.hitstop--;
-      return;
-    }
-
     this.phaseT++;
-    if (this.phase === "intro") {
-      if (this.phaseT >= 60) {
-        this.phase = "fight";
+
+    if (this.phase === 'intro') {
+      if (this.phaseT >= INTRO_FRAMES) {
+        this.phase = 'fight';
         this.phaseT = 0;
-        this.banner = "FIGHT!";
+        this.banner = 'FIGHT!';
+        this.bannerSub = '';
       }
       return;
     }
-    if (this.phase === "roundEnd" || this.phase === "matchEnd") {
-      if (this.phase === "roundEnd" && this.phaseT >= 150) {
-        if (this.winner && this.winner.roundsWon >= STAGE.roundsToWin) {
-          this.phase = "matchEnd";
+    if (this.phase === 'roundEnd') {
+      if (this.phaseT >= ROUND_END_FRAMES) {
+        if (this.winner) {
+          this.phase = 'matchEnd';
           this.phaseT = 0;
-          this.banner = `${this.winner.def.name} MENANG!`;
-          this.bannerSub = this.winner.def.title;
+          this.banner = `${this.winner.name} MENANG!`;
+          this.bannerSub = `${this.winner.name} memenangkan duel`;
+        } else if (this.roundReplay) {
+          this.startRound();
         } else {
           this.round++;
           this.startRound();
@@ -90,222 +92,265 @@ export class Fight {
       }
       return;
     }
+    if (this.phase === 'matchEnd') return;
 
-    // --- fight phase ---
+    // fight
     this.timer--;
-    if (this.timer <= 0) {
-      this.endRoundByTime();
+    if (this.timer <= 0) { this.endRoundByTime(); return; }
+    this.updateFighter(this.p1, this.p2, inputs[0]);
+    this.updateFighter(this.p2, this.p1, inputs[1]);
+    this.separate();
+    this.updateProjectiles();
+  }
+
+  updateFighter(f, foe, input) {
+    if (f.flash > 0) f.flash--;
+    if (f.state === 'down' || f.state === 'win') return;
+
+    if (f.state === 'hitstun' || f.state === 'blockstun') {
+      f.stateT--;
+      f.vx = 0;
+      if (f.stateT <= 0) { f.state = 'idle'; f.stateT = 0; }
+      this.applyPhysics(f);
       return;
     }
 
-    const [a, b] = this.fighters;
-    this.updateFighter(a, inputs[0], b);
-    this.updateFighter(b, inputs[1], a);
-    this.separate(a, b);
-    this.updateProjectiles();
-    this.checkKo();
-  }
-
-  updateFighter(f, inp, foe) {
-    if (f.flash > 0) f.flash--;
-    // Face the opponent whenever free to act.
-    if (f.state === "idle" || f.state === "walk" || f.state === "block") {
-      f.facing = foe.x >= f.x ? 1 : -1;
+    if (f.state === 'attack') {
+      const mv = MOVES[f.move];
+      f.moveT++;
+      // Lunge only while the move is still winding up; a lunge that runs
+      // the whole move slides the attacker through the defender.
+      f.vx = f.moveT <= mv.startup ? f.facing * mv.lunge : 0;
+      if (f.move !== 'special' && !f.hasHit
+        && f.moveT > mv.startup && f.moveT <= mv.startup + mv.active) {
+        this.tryHit(f, foe);
+      }
+      if (f.move === 'special' && f.moveT === mv.startup + 1) this.fireProjectile(f);
+      if (f.moveT >= mv.startup + mv.active + mv.recovery) {
+        f.state = 'idle'; f.move = null; f.moveT = 0; f.vx = 0;
+      }
+      this.applyPhysics(f);
+      return;
     }
 
-    switch (f.state) {
-      case "hitstun":
-      case "blockstun":
-      case "down":
-      case "win":
-        f.stateT++;
-        if (f.stateT >= f.stunLen) {
-          f.state = "idle";
-          f.stateT = 0;
-        }
-        break;
-      case "attack": {
-        f.moveT++;
-        const m = MOVES[f.move];
-        // Step in only while winding up; once the move is out, the feet stop,
-        // so the attacker never slides through the defender after the hit.
-        f.vx = f.moveT <= m.startup ? f.facing * m.lunge : 0;
-        if (f.move === "special" && f.moveT === m.startup) this.fireProjectile(f);
-        if (f.moveT > m.startup && f.moveT <= m.startup + m.active && !f.hasHit) {
-          this.tryHit(f, foe, m);
-        }
-        if (f.moveT >= m.startup + m.active + m.recovery) {
-          f.state = "idle"; f.stateT = 0; f.move = null; f.moveT = 0;
-        }
-        break;
-      }
-      default: {
-        // idle / walk / block: read the inputs.
-        const wantBlock = inp.block && !f.air;
-        if (inp.jab) this.startMove(f, "jab");
-        else if (inp.kick) this.startMove(f, "kick");
-        else if (inp.heavy) this.startMove(f, "heavy");
-        else if (inp.special && f.meter >= MOVES.special.cost) this.startMove(f, "special");
-        else if (inp.jump && !f.air) {
-          f.vy = f.def.jump; f.air = true; f.state = "idle";
-        } else if (wantBlock) {
-          f.state = "block"; f.vx = 0;
-        } else if (inp.left || inp.right) {
-          const dir = inp.left ? -1 : 1;
-          f.vx = dir * f.def.speed;
-          f.state = "walk";
-        } else {
-          f.vx = 0;
-          f.state = "idle";
-        }
-        break;
-      }
-    }
-
-    // Physics: gravity, integrate, floor, stage bounds.
+    // Free: face the opponent, then act on this frame's input.
+    f.facing = foe.x >= f.x ? 1 : -1;
     if (f.air) {
-      f.vy = Math.min(f.vy + GRAVITY, MAX_FALL);
-      f.y += f.vy;
-      if (f.y >= STAGE.groundY) {
-        f.y = STAGE.groundY; f.vy = 0; f.air = false;
-        this.addSpark(f.x, STAGE.groundY, "dust");
-      }
+      if (input.left) f.vx = -f.def.speed * 0.7;
+      else if (input.right) f.vx = f.def.speed * 0.7;
+      else f.vx = 0;
+      this.applyPhysics(f);
+      return;
     }
-    f.x += f.vx;
-    f.x = Math.max(STAGE.left, Math.min(STAGE.right, f.x));
+    if (input.block) { f.state = 'block'; f.vx = 0; return; }
+    if (input.jump) {
+      f.vy = f.def.jump; f.air = true; f.state = 'jump'; f.vx = 0;
+      this.applyPhysics(f);
+      return;
+    }
+    if (input.jab) return this.startMove(f, 'jab');
+    if (input.kick) return this.startMove(f, 'kick');
+    if (input.heavy) return this.startMove(f, 'heavy');
+    if (input.special) return this.startMove(f, 'special');
+    if (input.left) { f.vx = -f.def.speed; f.state = 'walk'; }
+    else if (input.right) { f.vx = f.def.speed; f.state = 'walk'; }
+    else { f.vx = 0; f.state = 'idle'; }
+    this.applyPhysics(f);
   }
 
   startMove(f, name) {
-    const m = MOVES[name];
-    f.state = "attack";
+    if (name === 'special') {
+      if (f.meter < MOVES.special.cost) return;
+      f.meter -= MOVES.special.cost;
+    }
+    f.state = 'attack';
     f.move = name;
     f.moveT = 0;
     f.hasHit = false;
-    f.vx = f.facing * m.lunge;
-    if (name === "special") f.meter -= m.cost;
+    f.vx = 0;
   }
 
-  tryHit(att, def, m) {
-    const range = m.range * att.def.reach;
-    const front = att.x + att.facing * (att.def.width / 2);
-    const reachX = front + att.facing * range;
-    const inFront = att.facing === 1
-      ? def.x - def.def.width / 2 <= reachX && def.x + def.def.width / 2 >= front
-      : def.x + def.def.width / 2 >= reachX && def.x - def.def.width / 2 <= front;
-    const vertClose = Math.abs(def.y - att.y) < 110;
-    if (!inFront || !vertClose) return;
+  // One hit check per move, during its active frames.
+  tryHit(att, def) {
+    const mv = MOVES[att.move];
+    const frontX = att.x + att.facing * (att.w / 2);
+    const gap = Math.abs(def.x - att.x) - (att.w + def.w) / 2;
+    const inFront = (def.x - att.x) * att.facing > -(def.w / 2);
+    const vertical = Math.abs(def.y - att.y) < 110;
+    if (!inFront || gap > mv.range * att.def.reach || !vertical) return;
     att.hasHit = true;
 
-    const blocking = def.state === "block" && def.facing === -att.facing && !def.air;
-    const dmg = Math.round(m.damage * att.def.power);
+    const blocking = def.state === 'block' && def.facing === -att.facing && !def.air;
+    const sparkY = att.y - att.h * 0.6;
     if (blocking) {
-      def.hp = Math.max(1, def.hp - 1); // chip: block never kills
-      def.state = "blockstun"; def.stunLen = m.blockstun; def.stateT = 0;
-      def.x += att.facing * 2;
-      def.meter = Math.min(100, def.meter + 2);
+      // Chip 1, and a block never kills: hp floors at 1.
+      def.hp = Math.max(1, def.hp - 1);
+      def.state = 'blockstun';
+      def.stateT = mv.blockstun;
+      def.move = null;
+      def.moveT = 0;
+      def.x = clamp(def.x + att.facing * 4, STAGE.minX, STAGE.maxX);
+      this.addSpark(frontX + att.facing * 10, sparkY, 'block');
+      this.hitstop = HITSTOP.block;
       att.meter = Math.min(100, att.meter + 2);
-      this.addSpark(def.x - att.facing * 20, def.y - 90, "block");
-      this.hitstop = 2;
-    } else {
-      def.hp = Math.max(0, def.hp - dmg);
-      def.state = "hitstun"; def.stunLen = m.hitstun; def.stateT = 0;
-      def.flash = 4;
-      def.x += att.facing * m.knock;
       def.meter = Math.min(100, def.meter + 3);
-      att.meter = Math.min(100, att.meter + m.meter);
-      this.addSpark(def.x - att.facing * 10, def.y - 95, "hit");
-      this.hitstop = HITSTOP[att.move] ?? 3;
-      this.shake = 3;
+      return;
     }
+
+    const dmg = Math.round(mv.dmg * att.def.power);
+    def.hp -= dmg;
+    def.state = 'hitstun';
+    def.stateT = mv.hitstun;
+    def.stunLen = mv.hitstun;
+    def.move = null;
+    def.moveT = 0;
+    def.flash = 4;
+    def.x = clamp(def.x + att.facing * mv.knock, STAGE.minX, STAGE.maxX);
+    this.addSpark(frontX + att.facing * 12, sparkY, 'hit');
+    this.hitstop = HITSTOP[att.move];
+    this.shake = 3;
+    att.meter = Math.min(100, att.meter + mv.meter);
+    def.meter = Math.min(100, def.meter + 3);
+    if (def.hp <= 0) { def.hp = 0; this.checkKo(att, def); }
   }
 
   fireProjectile(f) {
     this.projectiles.push({
-      x: f.x + f.facing * 40,
-      y: f.y - 95,
+      x: f.x + f.facing * (f.w / 2 + 14),
+      y: f.y - f.h * 0.62,
       vx: f.facing * PROJECTILE.speed,
-      owner: f, life: PROJECTILE.life,
+      facing: f.facing,
+      owner: f,
+      life: PROJECTILE.life,
+      spin: 0,
     });
-    this.addSpark(f.x + f.facing * 50, f.y - 95, "wind");
+    this.addSpark(f.x + f.facing * (f.w / 2 + 14), f.y - f.h * 0.62, 'wind');
   }
 
   updateProjectiles() {
-    for (const p of this.projectiles) {
+    const foeOf = (p) => (p.owner === this.p1 ? this.p2 : this.p1);
+    this.projectiles = this.projectiles.filter((p) => {
       p.x += p.vx;
       p.life--;
-      const foe = this.fighters.find((f) => f !== p.owner);
-      const hit = Math.abs(p.x - foe.x) < foe.def.width / 2 + 14
-        && Math.abs(p.y - (foe.y - 90)) < 90;
-      if (hit) {
-        const blocking = foe.state === "block" && foe.facing === -p.owner.facing && !foe.air;
-        if (blocking) {
-          foe.hp = Math.max(1, foe.hp - PROJECTILE.chip);
-          foe.state = "blockstun"; foe.stunLen = PROJECTILE.blockstun; foe.stateT = 0;
-        } else {
-          foe.hp = Math.max(0, foe.hp - PROJECTILE.damage);
-          foe.state = "hitstun"; foe.stunLen = PROJECTILE.hitstun; foe.stateT = 0;
-          foe.flash = 4;
-          foe.x += Math.sign(p.vx) * PROJECTILE.knock;
-        }
-        this.addSpark(p.x, p.y, "hit");
+      p.spin += 0.35;
+      if (p.life <= 0 || p.x < STAGE.minX - 20 || p.x > STAGE.maxX + 20) return false;
+      const foe = foeOf(p);
+      const inBox = Math.abs(p.x - foe.x) < foe.w / 2 + 12
+        && Math.abs(p.y - (foe.y - foe.h / 2)) < foe.h / 2 + 10;
+      if (!inBox) return true;
+      const blocking = foe.state === 'block' && foe.facing === -p.facing && !foe.air;
+      if (blocking) {
+        foe.hp = Math.max(1, foe.hp - PROJECTILE.chip);
+        foe.state = 'blockstun';
+        foe.stateT = PROJECTILE.blockstun;
+        foe.move = null;
+        foe.moveT = 0;
+        this.addSpark(p.x, p.y, 'block');
+        this.hitstop = HITSTOP.block;
+        foe.meter = Math.min(100, foe.meter + 3);
+      } else {
+        foe.hp -= PROJECTILE.damage;
+        foe.state = 'hitstun';
+        foe.stateT = PROJECTILE.hitstun;
+        foe.stunLen = PROJECTILE.hitstun;
+        foe.move = null;
+        foe.moveT = 0;
+        foe.flash = 4;
+        foe.x = clamp(foe.x + p.facing * PROJECTILE.knock, STAGE.minX, STAGE.maxX);
+        this.addSpark(p.x, p.y, 'hit');
         this.hitstop = HITSTOP.projectile;
-        p.life = 0;
+        this.shake = 3;
+        p.owner.meter = Math.min(100, p.owner.meter + 9);
+        foe.meter = Math.min(100, foe.meter + 3);
+        if (foe.hp <= 0) { foe.hp = 0; this.checkKo(p.owner, foe); }
       }
-      if (p.x < STAGE.left - 20 || p.x > STAGE.right + 20) p.life = 0;
-    }
-    this.projectiles = this.projectiles.filter((p) => p.life > 0);
+      return false;
+    });
   }
 
-  separate(a, b) {
-    const min = (a.def.width + b.def.width) / 2 + 4;
-    const d = b.x - a.x;
-    if (Math.abs(d) < min) {
-      const push = (min - Math.abs(d)) / 2;
-      const dir = d >= 0 ? 1 : -1;
-      a.x = Math.max(STAGE.left, a.x - push * dir);
-      b.x = Math.min(STAGE.right, b.x + push * dir);
+  // Fighters never overlap: push apart to (w1+w2)/2 + 4.
+  separate() {
+    const a = this.p1;
+    const b = this.p2;
+    const minDist = (a.w + b.w) / 2 + 4;
+    const overlap = minDist - Math.abs(a.x - b.x);
+    if (overlap > 0 && Math.abs(a.y - b.y) < 110) {
+      const push = overlap / 2;
+      const dir = a.x <= b.x ? -1 : 1;
+      a.x = clamp(a.x + dir * push, STAGE.minX, STAGE.maxX);
+      b.x = clamp(b.x - dir * push, STAGE.minX, STAGE.maxX);
     }
+  }
+
+  applyPhysics(f) {
+    const wasAir = f.air;
+    const fallSpeed = f.vy;
+    f.x += f.vx;
+    if (f.air) {
+      f.vy = Math.min(f.vy + GRAVITY, MAX_FALL);
+      f.y += f.vy;
+      if (f.y >= STAGE.groundY) {
+        f.y = STAGE.groundY;
+        f.vy = 0;
+        f.air = false;
+        if (f.state === 'jump') f.state = 'idle';
+        if (wasAir && fallSpeed > 8) this.addSpark(f.x, STAGE.groundY, 'dust');
+      }
+    }
+    f.x = clamp(f.x, STAGE.minX, STAGE.maxX);
   }
 
   addSpark(x, y, kind) {
-    this.sparks.push({ x, y, kind, life: kind === "dust" ? 14 : 10, max: kind === "dust" ? 14 : 10 });
+    this.sparks.push({ x, y, kind, life: kind === 'dust' ? 18 : 12 });
   }
 
-  checkKo() {
-    const [a, b] = this.fighters;
-    if (a.hp <= 0 || b.hp <= 0) {
-      const win = a.hp <= 0 ? b : a;
-      const lose = a.hp <= 0 ? a : b;
-      lose.state = "down"; lose.stunLen = 9999; lose.stateT = 0;
-      win.state = "win"; win.stunLen = 9999; win.stateT = 0;
-      win.roundsWon++;
-      this.winner = win;
-      this.phase = "roundEnd";
-      this.phaseT = 0;
-      this.banner = "K.O.!";
-      this.bannerSub = `${win.def.name} mengambil ronde ${this.round}`;
-      this.hitstop = HITSTOP.ko;
-      this.shake = 6;
-    }
+  updateSparks() {
+    for (const s of this.sparks) s.life--;
+    this.sparks = this.sparks.filter((s) => s.life > 0);
+  }
+
+  checkKo(winner, loser) {
+    loser.state = 'down';
+    loser.move = null;
+    loser.moveT = 0;
+    loser.vx = 0;
+    loser.flash = 0;
+    winner.state = 'win';
+    winner.move = null;
+    winner.moveT = 0;
+    winner.vx = 0;
+    winner.roundsWon++;
+    this.phase = 'roundEnd';
+    this.phaseT = 0;
+    this.banner = 'K.O.!';
+    this.bannerSub = `${winner.name} mengambil ronde ${this.round}`;
+    this.hitstop = HITSTOP.ko;
+    this.shake = 6;
+    this.projectiles = [];
+    if (winner.roundsWon >= ROUNDS_TO_WIN) this.winner = winner;
   }
 
   endRoundByTime() {
-    const [a, b] = this.fighters;
-    const win = a.hp === b.hp ? null : a.hp > b.hp ? a : b;
-    if (win) {
-      win.roundsWon++;
-      win.state = "win"; win.stunLen = 9999; win.stateT = 0;
-      const lose = win === a ? b : a;
-      lose.state = "idle"; lose.stateT = 0;
-      this.winner = win;
-      this.banner = "WAKTU HABIS";
-      this.bannerSub = `${win.def.name} unggul ${win.hp} vs ${lose.hp}`;
-    } else {
-      this.winner = null;
-      this.banner = "SERI";
-      this.bannerSub = "Ronde diulang, tidak ada yang menang";
-    }
-    this.phase = "roundEnd";
+    const a = this.p1;
+    const b = this.p2;
+    this.projectiles = [];
+    this.phase = 'roundEnd';
     this.phaseT = 0;
+    if (a.hp === b.hp) {
+      // A draw replays the round with no winner.
+      this.banner = 'SERI!';
+      this.bannerSub = 'Ronde diulang';
+      this.roundReplay = true;
+      return;
+    }
+    const winner = a.hp > b.hp ? a : b;
+    winner.state = 'win';
+    winner.move = null;
+    winner.moveT = 0;
+    winner.vx = 0;
+    winner.roundsWon++;
+    this.banner = 'WAKTU HABIS';
+    this.bannerSub = `${winner.name} mengambil ronde ${this.round}`;
+    if (winner.roundsWon >= ROUNDS_TO_WIN) this.winner = winner;
   }
 }

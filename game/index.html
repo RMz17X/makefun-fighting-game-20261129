@@ -3,36 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Duel Senja — 2-Player Fighting Game</title>
+<title>Duel Senja — two-player fighting game</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="wrap">
+<main id="wrap">
   <canvas id="game" width="960" height="600"></canvas>
+
   <div id="title" class="overlay">
-    <h1>DUEL SENJA</h1>
-    <p class="sub">Dua pendekar. Satu halaman candi. Best of 3.</p>
-    <div class="fighters">
-      <div class="card kala"><span class="name">KALA</span><span class="desc">Pendekar Gunung — berat, jangkauan panjang</span></div>
-      <div class="vs">VS</div>
-      <div class="card sari"><span class="name">SARI</span><span class="desc">Penari Angin — cepat, serangan beruntun</span></div>
-    </div>
-    <div class="buttons">
-      <button id="btn-2p">DUEL 2 PEMAIN</button>
-      <button id="btn-cpu">LAWAN CPU (P2)</button>
-    </div>
-    <p class="keys">P1: A/D gerak · W lompat · S block · F jab · G tendang · H berat · J special<br>
-    P2: ←/→ gerak · ↑ lompat · ↓ block · , jab · . tendang · / berat · ' special</p>
-  </div>
-  <div id="end" class="overlay hidden">
-    <h1 id="end-text">KALA MENANG!</h1>
-    <p class="sub" id="end-sub"></p>
-    <div class="buttons">
-      <button id="btn-rematch">REMATCH</button>
-      <button id="btn-menu">MENU</button>
+    <div class="card">
+      <h1>DUEL SENJA</h1>
+      <p class="sub">Dua pendekar pencak silat di halaman candi saat senja.</p>
+      <p class="fighters"><span class="kala">KALA</span> vs <span class="sari">SARI</span></p>
+      <div class="buttons">
+        <button id="btn-2p" type="button">Dua Pemain</button>
+        <button id="btn-cpu" type="button">Lawan CPU</button>
+      </div>
+      <p class="controls">
+        P1 — A/D gerak · W lompat · S block · F jab · G tendangan · H pukulan berat · J special<br>
+        P2 — ←/→ gerak · ↑ lompat · ↓ block · , jab · . tendangan · / pukulan berat · ' special
+      </p>
+      <p class="rules">Best of 3 ronde · 60 detik · block menahan chip · meter penuh = special angin</p>
     </div>
   </div>
-</div>
+
+  <div id="end" class="overlay" style="display:none">
+    <div class="card">
+      <h1 id="end-text">KALA MENANG!</h1>
+      <div class="buttons">
+        <button id="btn-rematch" type="button">Rematch</button>
+        <button id="btn-menu" type="button">Menu</button>
+      </div>
+    </div>
+  </div>
+</main>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

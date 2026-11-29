@@ -1,84 +1,86 @@
-// Duel Senja — staged screenshots. Each shot builds a real Fight, sets the
-// scene (positions, health, meter, timer), then runs the engine with
-// scripted inputs until the exact moment the screenshot wants, and stops.
-// What the browser draws is a genuine simulation frame, never a mock-up.
-import { Fight } from "./engine.js";
-import { idleInput } from "./input.js";
+// Duel Senja — staged screenshots. Each shot builds a real Fight, skips
+// the intro (phase fight, banner hidden), sets the scene, then runs the
+// engine with scripted inputs until the wanted moment freezes.
+// Loaded with ?shot=<name>: main.js draws the single frozen frame.
+import { Fight } from './engine.js';
+import { FIGHTERS } from './config.js';
+import { idleInput } from './input.js';
 
-function skipIntro(fight) {
-  fight.phase = "fight";
-  fight.phaseT = 46; // past the FIGHT! banner, so no banner shows
-  fight.banner = "";
+function baseFight() {
+  const fight = new Fight(FIGHTERS.kala, FIGHTERS.sari);
+  fight.phase = 'fight';
+  fight.phaseT = 46;
+  fight.banner = '';
+  fight.bannerSub = '';
+  return fight;
 }
 
-function setScene(fight, { aHp, bHp, aMeter, bMeter, seconds, aX, bX }) {
-  const [a, b] = fight.fighters;
-  if (aHp !== undefined) a.hp = aHp;
-  if (bHp !== undefined) b.hp = bHp;
-  if (aMeter !== undefined) a.meter = aMeter;
-  if (bMeter !== undefined) b.meter = bMeter;
-  if (seconds !== undefined) fight.timer = seconds * 60;
-  if (aX !== undefined) a.x = aX;
-  if (bX !== undefined) b.x = bX;
+function place(fight, p1, p2, timerSeconds) {
+  Object.assign(fight.p1, p1);
+  Object.assign(fight.p2, p2);
+  fight.p1.facing = fight.p2.x >= fight.p1.x ? 1 : -1;
+  fight.p2.facing = fight.p1.x >= fight.p2.x ? 1 : -1;
+  fight.timer = timerSeconds * 60;
 }
+
+function run(fight, script, breakWhen, maxFrames = 600) {
+  for (let i = 0; i < maxFrames; i++) {
+    const [a, b] = script(i);
+    fight.step([a, b]);
+    if (breakWhen(fight, i)) return fight;
+  }
+  return fight;
+}
+
+const heavyAt2 = (i) => (i === 2 ? { ...idleInput(), heavy: true } : idleInput());
 
 export function stageShot(name) {
-  const fight = new Fight("kala", "sari");
-  skipIntro(fight);
-
-  if (name === "duel") {
-    // Cover: Kala's heavy lands on Sari from range, spark frozen by hitstop.
-    // Staged wide apart with no walk-in: the heavy's reach does the work,
-    // so the two bodies stay apart and the range reads in the frame.
-    setScene(fight, { aHp: 78, bHp: 64, aMeter: 40, bMeter: 55, seconds: 42, aX: 400, bX: 550 });
-    for (let f = 0; f < 300; f++) {
-      const i1 = idleInput();
-      if (f === 2) i1.heavy = true;
-      fight.step([i1, idleInput()]);
-      if (fight.hitstop > 0) break;
-    }
-    return fight;
+  if (name === 'duel') {
+    // Cover: Kala's heavy lands on Sari, spark flying, a visible gap.
+    const fight = baseFight();
+    place(fight,
+      { x: 400, hp: 78, meter: 40 },
+      { x: 550, hp: 64, meter: 55 }, 42);
+    return run(fight,
+      (i) => [heavyAt2(i), idleInput()],
+      (fg) => fg.hitstop > 0);
   }
 
-  if (name === "special") {
-    // Sari fires her wind projectile while Kala jumps over it, mid-flight.
-    setScene(fight, { aHp: 88, bHp: 71, aMeter: 20, bMeter: 50, seconds: 35, aX: 700, bX: 300 });
-    for (let f = 0; f < 300; f++) {
-      const i1 = idleInput();
-      const i2 = idleInput();
-      if (f === 2) i1.jump = true;
-      if (f === 5) i2.special = true;
-      fight.step([i1, i2]);
-      if (fight.projectiles.length > 0 && fight.projectiles[0].x > 480) break;
-    }
-    return fight;
+  if (name === 'special') {
+    // Sari's wind disc mid-flight while Kala jumps clear.
+    const fight = baseFight();
+    place(fight,
+      { x: 700, hp: 88, meter: 0 },
+      { x: 300, hp: 100, meter: 50 }, 42);
+    return run(fight,
+      (i) => [
+        i === 2 ? { ...idleInput(), jump: true } : idleInput(),
+        i === 5 ? { ...idleInput(), special: true } : idleInput(),
+      ],
+      (fg) => fg.projectiles.some((p) => p.x > 480));
   }
 
-  if (name === "ko") {
-    // Sari is one hit from defeat; Kala's heavy ends the round from range.
-    setScene(fight, { aHp: 41, bHp: 10, aMeter: 65, bMeter: 30, seconds: 18, aX: 400, bX: 550 });
-    for (let f = 0; f < 400; f++) {
-      const i1 = idleInput();
-      if (f === 2) i1.heavy = true;
-      fight.step([i1, idleInput()]);
-      if (fight.phase === "roundEnd" && fight.phaseT >= 25) break;
-    }
-    return fight;
+  if (name === 'ko') {
+    // Kala's heavy finishes Sari: K.O.! banner, winner standing, loser down.
+    const fight = baseFight();
+    place(fight,
+      { x: 400, hp: 41, meter: 65 },
+      { x: 550, hp: 10, meter: 30 }, 18);
+    return run(fight,
+      (i) => [heavyAt2(i), idleInput()],
+      (fg) => fg.phase === 'roundEnd' && fg.phaseT >= 25);
   }
 
-  if (name === "block") {
-    // Sari holds block as Kala's heavy crashes into her guard from range.
-    setScene(fight, { aHp: 90, bHp: 82, aMeter: 35, bMeter: 60, seconds: 50, aX: 400, bX: 550 });
-    for (let f = 0; f < 300; f++) {
-      const i1 = idleInput();
-      const i2 = idleInput();
-      i2.block = true;
-      if (f === 2) i1.heavy = true;
-      fight.step([i1, i2]);
-      if (fight.fighters[1].state === "blockstun") break;
-    }
-    return fight;
+  if (name === 'block') {
+    // Sari guards Kala's heavy: blue block spark on the guard.
+    const fight = baseFight();
+    place(fight,
+      { x: 400, hp: 90, meter: 35 },
+      { x: 550, hp: 82, meter: 60 }, 50);
+    return run(fight,
+      (i) => [heavyAt2(i), { ...idleInput(), block: true }],
+      (fg) => fg.p2.state === 'blockstun');
   }
 
-  return fight;
+  return baseFight();
 }

@@ -1,10 +1,102 @@
-// Duel Senja — everything on screen: stage, fighters, projectiles, sparks,
-// then the HUD (health, timer, round pips, meters) and the phase banner.
-// The renderer reads the fight's fields and never writes to them, so a
-// frozen frame (shots) is just one draw call of a settled fight.
-import { STAGE } from "./config.js";
-import { drawStage } from "./stage.js";
-import { drawFighter } from "./fighters.js";
+// Duel Senja — one frame: stage, fighters, projectiles, sparks, HUD, banner.
+import { STAGE } from './config.js';
+import { drawStage } from './stage.js';
+import { drawFighter } from './fighters.js';
+
+function bar(ctx, x, y, w, h, frac, color, flip) {
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.fillStyle = frac > 0.25 ? color : '#e2483d';
+  const fw = Math.max(0, w * Math.min(1, frac));
+  ctx.fillRect(flip ? x + w - fw : x, y, fw, h);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+}
+
+function pips(ctx, x, y, won, color) {
+  for (let i = 0; i < 2; i++) {
+    ctx.fillStyle = i < won ? color : 'rgba(255,255,255,0.2)';
+    ctx.beginPath();
+    ctx.arc(x + i * 18, y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawSpark(ctx, s) {
+  const t = s.life / 12;
+  if (s.kind === 'hit') {
+    ctx.strokeStyle = `rgba(255,210,62,${t})`;
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + 0.4;
+      ctx.beginPath();
+      ctx.moveTo(s.x + Math.cos(a) * 4, s.y + Math.sin(a) * 4);
+      ctx.lineTo(s.x + Math.cos(a) * (10 + 14 * t), s.y + Math.sin(a) * (10 + 14 * t));
+      ctx.stroke();
+    }
+    ctx.fillStyle = `rgba(255,240,160,${t})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 5 + 4 * t, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (s.kind === 'block') {
+    ctx.strokeStyle = `rgba(120,180,255,${t})`;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 10 + 14 * (1 - t), -Math.PI * 0.7, Math.PI * 0.6);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 5 + 9 * (1 - t), Math.PI * 0.3, Math.PI * 1.4);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(190,220,255,${t})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5 - 0.5;
+      ctx.beginPath();
+      ctx.moveTo(s.x + Math.cos(a) * 8, s.y + Math.sin(a) * 8);
+      ctx.lineTo(s.x + Math.cos(a) * (16 + 10 * t), s.y + Math.sin(a) * (16 + 10 * t));
+      ctx.stroke();
+    }
+  } else if (s.kind === 'wind') {
+    ctx.strokeStyle = `rgba(220,250,245,${t})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 6 + 8 * (1 - t), 0, Math.PI * 1.5);
+    ctx.stroke();
+  } else {
+    // dust
+    ctx.fillStyle = `rgba(180,160,140,${t * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(s.x - 8, s.y - 4, 5, 0, Math.PI * 2);
+    ctx.arc(s.x + 8, s.y - 4, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawProjectile(ctx, p) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.spin);
+  const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.5, 'rgba(140,220,210,0.75)');
+  g.addColorStop(1, 'rgba(140,220,210,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 9 + i * 4, i * 2.1, i * 2.1 + Math.PI * 0.9);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 export function draw(ctx, fight, frame) {
   ctx.save();
@@ -12,175 +104,85 @@ export function draw(ctx, fight, frame) {
     ctx.translate((Math.random() - 0.5) * fight.shake * 2, (Math.random() - 0.5) * fight.shake * 2);
   }
   drawStage(ctx, frame);
-  for (const f of fight.fighters) drawFighter(ctx, f, frame);
-  drawProjectiles(ctx, fight, frame);
-  drawSparks(ctx, fight);
+  drawFighter(ctx, fight.p1, frame);
+  drawFighter(ctx, fight.p2, frame);
+  for (const p of fight.projectiles) drawProjectile(ctx, p);
+  for (const s of fight.sparks) drawSpark(ctx, s);
   ctx.restore();
-  drawHud(ctx, fight);
-  drawBanner(ctx, fight);
-}
 
-function drawProjectiles(ctx, fight, frame) {
-  for (const p of fight.projectiles) {
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    // A spinning wind disc: three arcs chasing each other.
-    for (let i = 0; i < 3; i++) {
-      ctx.strokeStyle = i === 0 ? "#bfefff" : "rgba(190,239,255,0.5)";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      const a0 = frame / 6 + (i * Math.PI * 2) / 3;
-      ctx.arc(0, 0, 16 + i * 3, a0, a0 + Math.PI * 1.1);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#eafaff";
-    ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
+  // ---- HUD ----
+  const a = fight.p1;
+  const b = fight.p2;
+  ctx.textBaseline = 'alphabetic';
 
-function drawSparks(ctx, fight) {
-  for (const s of fight.sparks) {
-    const t = s.life / s.max;
-    ctx.save();
-    ctx.translate(s.x, s.y);
-    if (s.kind === "dust") {
-      ctx.fillStyle = `rgba(190,170,140,${t * 0.7})`;
-      ctx.beginPath();
-      ctx.arc(0, 0, 10 * (1 - t) + 4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (s.kind === "block") {
-      ctx.strokeStyle = `rgba(160,220,255,${t})`;
-      ctx.lineWidth = 3;
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
-        ctx.lineTo(Math.cos(a) * 20, Math.sin(a) * 20);
-        ctx.stroke();
-      }
-    } else {
-      // hit / wind: a yellow star burst.
-      ctx.strokeStyle = `rgba(255,210,62,${t})`;
-      ctx.fillStyle = `rgba(255,240,160,${t})`;
-      ctx.lineWidth = 3;
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 4, Math.sin(a) * 4);
-        ctx.lineTo(Math.cos(a) * (18 + (1 - t) * 10), Math.sin(a) * (18 + (1 - t) * 10));
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(0, 0, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-}
+  // Names + round pips.
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(a.name, 40, 34);
+  ctx.textAlign = 'right';
+  ctx.fillText(b.name, 920, 34);
+  pips(ctx, 40, 48, a.roundsWon, a.def.accent);
+  pips(ctx, 920 - 18, 48, b.roundsWon, b.def.accent);
 
-function healthBar(ctx, x, y, w, h, frac, flip, color) {
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
-  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-  ctx.fillStyle = "#3a0d0d";
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = color;
-  const bw = Math.max(0, w * frac);
-  if (flip) ctx.fillRect(x + w - bw, y, bw, h);
-  else ctx.fillRect(x, y, bw, h);
-  ctx.strokeStyle = "#f5e6c8";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
-}
+  // Health bars drain toward the centre.
+  bar(ctx, 40, 58, 380, 18, a.hp / a.def.hp, a.def.color, false);
+  bar(ctx, 540, 58, 380, 18, b.hp / b.def.hp, b.def.color, true);
 
-function drawHud(ctx, fight) {
-  const [a, b] = fight.fighters;
-  const bw = 340, bh = 22, y = 18;
-
-  // Names.
-  ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillStyle = "#f5e6c8";
-  ctx.textAlign = "left";
-  ctx.fillText(a.def.name, 30, y + 44);
-  ctx.textAlign = "right";
-  ctx.fillText(b.def.name, STAGE.w - 30, y + 44);
-
-  // Health bars drain toward the center.
-  healthBar(ctx, 30, y, bw, bh, a.hp / a.def.hp, false, "#ffb03a");
-  healthBar(ctx, STAGE.w - 30 - bw, y, bw, bh, b.hp / b.def.hp, true, "#ffb03a");
-
-  // Round pips under each bar.
-  for (let i = 0; i < 2; i++) {
-    ctx.fillStyle = a.roundsWon > i ? "#ffd23e" : "rgba(245,230,200,0.25)";
-    ctx.beginPath();
-    ctx.arc(44 + i * 22, y + 52, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = b.roundsWon > i ? "#ffd23e" : "rgba(245,230,200,0.25)";
-    ctx.beginPath();
-    ctx.arc(STAGE.w - 44 - i * 22, y + 52, 7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Timer in the middle.
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  // Timer circle in the middle.
+  ctx.fillStyle = '#1c1426';
   ctx.beginPath();
-  ctx.arc(STAGE.w / 2, y + 14, 26, 0, Math.PI * 2);
+  ctx.arc(480, 66, 26, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#f5e6c8";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#ffb03a';
+  ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = "#f5e6c8";
-  ctx.font = "bold 26px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(String(Math.max(0, Math.ceil(fight.timer / 60))), STAGE.w / 2, y + 23);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(Math.max(0, Math.ceil(fight.timer / 60))), 480, 75);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = '11px sans-serif';
+  ctx.fillText(`RONDE ${fight.round}`, 480, 108);
 
-  // Meter bars (special gauge) under the health bars.
-  const mw = 220, mh = 9, my = y + 62;
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
-  ctx.fillRect(30, my, mw, mh);
-  ctx.fillStyle = "#7fd4ff";
-  ctx.fillRect(30, my, (mw * a.meter) / 100, mh);
-  ctx.fillStyle = "rgba(0,0,0,0.55)";
-  ctx.fillRect(STAGE.w - 30 - mw, my, mw, mh);
-  ctx.fillStyle = "#7fd4ff";
-  ctx.fillRect(STAGE.w - 30 - mw + (mw * (100 - b.meter)) / 100, my, (mw * b.meter) / 100, mh);
-  ctx.font = "11px system-ui, sans-serif";
-  ctx.fillStyle = "#cfe9ff";
-  ctx.textAlign = "left";
-  ctx.fillText(a.meter >= 50 ? "SPECIAL SIAP — J" : "SPECIAL", 30, my + 22);
-  ctx.textAlign = "right";
-  ctx.fillText(b.meter >= 50 ? "SPECIAL SIAP — '" : "SPECIAL", STAGE.w - 30, my + 22);
-
-  // Controls hint at the bottom.
-  ctx.font = "12px system-ui, sans-serif";
-  ctx.fillStyle = "rgba(245,230,200,0.75)";
-  ctx.textAlign = "center";
-  ctx.fillText(
-    "P1: A/D gerak · W lompat · S block · F jab · G tendang · H berat · J special    |    P2: ←/→ gerak · ↑ lompat · ↓ block · , jab · . tendang · / berat · ' special",
-    STAGE.w / 2, STAGE.h - 12,
-  );
-}
-
-function drawBanner(ctx, fight) {
-  if (fight.phase === "fight" && fight.phaseT > 45) return;
-  if (!fight.banner) return;
-  ctx.save();
-  ctx.textAlign = "center";
-  const cx = STAGE.w / 2, cy = 240;
-  ctx.font = "bold 64px system-ui, sans-serif";
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  ctx.fillText(fight.banner, cx + 4, cy + 4);
-  ctx.fillStyle = "#ffd23e";
-  ctx.fillText(fight.banner, cx, cy);
-  ctx.strokeStyle = "#7c1d16";
-  ctx.lineWidth = 2;
-  ctx.strokeText(fight.banner, cx, cy);
-  if (fight.bannerSub) {
-    ctx.font = "20px system-ui, sans-serif";
-    ctx.fillStyle = "#f5e6c8";
-    ctx.fillText(fight.bannerSub, cx, cy + 36);
+  // Meter bars + SPECIAL SIAP.
+  bar(ctx, 40, 84, 180, 8, a.meter / 100, a.def.accent, false);
+  bar(ctx, 740, 84, 180, 8, b.meter / 100, b.def.accent, true);
+  ctx.font = 'bold 11px sans-serif';
+  if (a.meter >= 50) {
+    ctx.fillStyle = a.def.accent;
+    ctx.textAlign = 'left';
+    ctx.fillText('SPECIAL SIAP', 40, 108);
   }
-  ctx.restore();
+  if (b.meter >= 50) {
+    ctx.fillStyle = b.def.accent;
+    ctx.textAlign = 'right';
+    ctx.fillText('SPECIAL SIAP', 920, 108);
+  }
+
+  // Controls hint.
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    'P1: A/D gerak · W lompat · S block · F/G/H serang · J special      P2: ←/→ gerak · ↑ lompat · ↓ block · , . / serang · \' special',
+    480, 588,
+  );
+
+  // Banner: big gold text + sub-line. Hidden during the fight after 45 frames.
+  const showBanner = fight.banner
+    && (fight.phase !== 'fight' || fight.phaseT <= 45);
+  if (showBanner) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.font = 'bold 64px sans-serif';
+    ctx.fillText(fight.banner, 482, 244);
+    ctx.fillStyle = '#ffb03a';
+    ctx.fillText(fight.banner, 480, 242);
+    if (fight.bannerSub) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(fight.bannerSub, 480, 278);
+    }
+  }
 }

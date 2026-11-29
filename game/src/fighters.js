@@ -1,187 +1,190 @@
-// Duel Senja — the fighters' bodies. Pure canvas drawing: given a fighter
-// and the frame, draw its silhouette in the pose its state calls for.
-// Kala is broad with a headband and heavy fists; Sari is slim with a
-// ponytail and long limbs. Both are drawn from simple shapes so the two
-// read as different people at 300 px, not as the same puppet recolored.
-import { STAGE } from "./config.js";
+// Duel Senja — vector bodies for Kala and Sari. One drawFighter, poses
+// per state. Feet are at (f.x, f.y); facing flips the drawing.
+// A hit shows as a WHITE GLOW around the body, never a full white recolor;
+// a downed fighter never glows (its flash is frozen by roundEnd).
+import { STAGE } from './config.js';
 
-// Pose angles (radians, relative to the body) per state, per limb.
-function poseFor(f) {
-  const t = f.stateT;
-  if (f.state === "down") return "down";
-  if (f.state === "win") return "win";
-  if (f.state === "block" || f.state === "blockstun") return "block";
-  if (f.state === "hitstun") return "hurt";
-  if (f.state === "attack") {
-    if (f.move === "jab") return "jab";
-    if (f.move === "kick") return "kick";
-    if (f.move === "heavy") return "heavy";
-    if (f.move === "special") return "special";
-  }
-  if (f.air) return "jump";
-  if (f.state === "walk") return "walk";
-  return "idle";
-}
+const SKIN = '#e8b98a';
+const SKIN_DARK = '#c98f5f';
+const HAIR = '#241a2e';
 
-// A limb is a thick line from (x1,y1) to (x2,y2) with a round cap.
 function limb(ctx, x1, y1, x2, y2, w, color) {
   ctx.strokeStyle = color;
   ctx.lineWidth = w;
-  ctx.lineCap = "round";
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(x2, y2);
   ctx.stroke();
 }
 
+function circle(ctx, x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// x is the centre line in facing space (positive = in front).
 export function drawFighter(ctx, f, frame) {
   const d = f.def;
-  const dir = f.facing;
-  const pose = poseFor(f);
-  const h = d.height;
-  // A hit reads as a white glow around the body, never a full white
-  // recolor: the fighter's own colours must survive the hit frame, or a
-  // frozen screenshot turns the victim into a white ghost. A downed
-  // fighter never glows (its flash is frozen by the round-end phase).
-  const glowing = f.flash > 0 && pose !== "down";
-  const body = d.color;
-  const dark = d.dark;
+  const h = f.h;
+  const bob = f.state === 'idle' ? Math.sin(frame * 0.08 + f.x) * 2 : 0;
+  const lean = f.state === 'hitstun' || f.state === 'blockstun' ? -0.22
+    : f.state === 'attack' && f.move === 'heavy' ? 0.12 : 0;
+
+  // Floor shadow.
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(f.x, STAGE.groundY + 6, f.w * 0.75, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.save();
   ctx.translate(f.x, f.y);
-  ctx.scale(dir, 1);
-  // Shadow on the floor (drawn in unmirrored space, so undo the scale).
-  ctx.restore();
-  ctx.save();
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(f.x, STAGE.groundY + 6, 34, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.translate(f.x, f.y);
-  ctx.scale(dir, 1);
-  if (glowing) {
-    ctx.shadowColor = "rgba(255,255,255,0.95)";
+  ctx.scale(f.facing, 1);
+  ctx.rotate(lean);
+  if (f.flash > 0 && f.state !== 'down') {
+    ctx.shadowColor = '#ffffff';
     ctx.shadowBlur = 16;
   }
 
-  const hipY = -h * 0.52;
-  const shoulderY = -h * 0.82;
-  const headY = -h * 0.94;
-  const bob = pose === "idle" ? Math.sin(frame / 28 + f.x) * 2 : 0;
+  const hipY = -h * 0.48 + bob;
+  const shoulderY = -h * 0.78 + bob;
+  const headY = -h * 0.88 + bob;
+  const headR = d.name === 'KALA' ? 15 : 13;
 
-  if (pose === "down") {
-    // Lying on the ground, head to the left, feet to the right.
+  if (f.state === 'down') {
+    // Lying flat, head to the left (behind), circling stars above.
     ctx.rotate(0);
-    limb(ctx, -30, -8, 10, -8, 16, dark); // legs
-    limb(ctx, 10, -8, 34, -14, 20, body); // torso
-    ctx.fillStyle = body;
+    ctx.fillStyle = d.dark;
+    ctx.fillRect(-h * 0.42, -14, h * 0.8, 26);
+    ctx.fillStyle = d.color;
     ctx.beginPath();
-    ctx.arc(-38, -12, 11, 0, Math.PI * 2);
+    ctx.ellipse(-h * 0.1, -8, h * 0.3, 13, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Stars circling the head.
+    circle(ctx, -h * 0.48, -10, headR, SKIN);
+    // Circling stars.
+    ctx.fillStyle = '#ffd23e';
     for (let i = 0; i < 3; i++) {
-      const a = frame / 12 + (i * Math.PI * 2) / 3;
-      ctx.fillStyle = "#ffd23e";
+      const a = frame * 0.08 + (i * Math.PI * 2) / 3;
+      const sx = -h * 0.48 + Math.cos(a) * 26;
+      const sy = -34 + Math.sin(a) * 7;
       ctx.beginPath();
-      ctx.arc(-38 + Math.cos(a) * 20, -28 + Math.sin(a) * 6, 3, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 3, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
     return;
   }
 
-  // Legs: stance depends on pose.
-  const step = pose === "walk" ? Math.sin(frame / 6) * 12 : 0;
-  const frontFoot = pose === "kick" ? 46 : 22 + step;
-  const backFoot = pose === "kick" ? -14 : -20 - step;
-  const lift = pose === "jump" ? 14 : pose === "kick" ? 26 : 0;
-  limb(ctx, 0, hipY, frontFoot, -lift, 13, dark);
-  limb(ctx, 0, hipY, backFoot, 0, 13, dark);
+  // Legs.
+  const swing = f.state === 'walk' ? Math.sin(frame * 0.3 + f.x) * 14 : 0;
+  if (f.state === 'jump') {
+    limb(ctx, 0, hipY, -12, hipY + 26, 9, HAIR);
+    limb(ctx, 0, hipY, 12, hipY + 22, 9, HAIR);
+  } else if (f.state === 'attack' && f.move === 'kick') {
+    limb(ctx, 0, hipY, -10, 0, 10, HAIR);
+    limb(ctx, 0, hipY, 52, -h * 0.52, 10, d.dark); // extended leg
+    circle(ctx, 56, -h * 0.52, 7, SKIN);
+  } else {
+    limb(ctx, 0, hipY, -8 + swing, 0, 10, HAIR);
+    limb(ctx, 0, hipY, 10 - swing, 0, 10, d.dark);
+  }
 
-  // Torso: a trapezoid, leaning into the pose.
-  const lean = pose === "heavy" ? 10 : pose === "jab" ? 8 : pose === "hurt" ? -8 : pose === "block" ? -4 : 4;
-  ctx.fillStyle = body;
+  // Torso: broad for Kala, slim for Sari.
+  const halfW = d.name === 'KALA' ? 21 : 16;
+  ctx.fillStyle = d.color;
   ctx.beginPath();
-  ctx.moveTo(-13, hipY);
-  ctx.lineTo(13, hipY);
-  ctx.lineTo(10 + lean, shoulderY + bob);
-  ctx.lineTo(-10 + lean, shoulderY + bob);
+  ctx.moveTo(-halfW, hipY);
+  ctx.lineTo(-halfW - 2, shoulderY + 8);
+  ctx.lineTo(halfW + 2, shoulderY + 8);
+  ctx.lineTo(halfW, hipY);
   ctx.closePath();
   ctx.fill();
-  // Belt / sash in the accent colour.
+  // Sash.
   ctx.fillStyle = d.accent;
-  ctx.fillRect(-13, hipY - 6, 26, 6);
+  ctx.fillRect(-halfW, hipY - 8, halfW * 2, 7);
+  // Chest wrap line.
+  ctx.strokeStyle = d.dark;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-halfW + 3, shoulderY + 20);
+  ctx.lineTo(halfW - 3, shoulderY + 20);
+  ctx.stroke();
 
-  // Arms.
-  const armY = shoulderY + 6 + bob;
-  if (pose === "jab") {
-    limb(ctx, 0, armY, 52, armY - 4, 11, body); // extended fist
-    limb(ctx, 0, armY + 4, -8, armY + 16, 10, dark); // guard arm
-    ctx.fillStyle = dark;
-    ctx.beginPath(); ctx.arc(54, armY - 4, 7, 0, Math.PI * 2); ctx.fill();
-  } else if (pose === "kick") {
-    limb(ctx, 0, armY, 26, armY - 6, 11, body);
-    limb(ctx, 0, armY + 4, -10, armY + 14, 10, dark);
-  } else if (pose === "heavy") {
-    // Both arms swinging overhead into a double-fist smash.
-    limb(ctx, 0, armY, 34, armY - 34, 12, body);
-    limb(ctx, 0, armY + 2, 26, armY - 30, 12, dark);
-    ctx.fillStyle = dark;
-    ctx.beginPath(); ctx.arc(36, armY - 36, 8, 0, Math.PI * 2); ctx.fill();
-  } else if (pose === "special") {
-    // Palms forward, wind gathering between them.
-    limb(ctx, 0, armY, 34, armY - 10, 11, body);
-    limb(ctx, 0, armY + 4, 30, armY + 2, 11, dark);
-    ctx.fillStyle = "#bfefff";
-    ctx.beginPath(); ctx.arc(40, armY - 4, 8 + Math.sin(frame / 4) * 2, 0, Math.PI * 2); ctx.fill();
-  } else if (pose === "block") {
-    // Forearms crossed in front of the face.
-    limb(ctx, 0, armY, 22, armY - 22, 11, body);
-    limb(ctx, 0, armY + 4, 18, armY - 14, 11, dark);
-    ctx.strokeStyle = "rgba(190,240,255,0.8)";
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(24, armY - 16, 20, -1.2, 1.2); ctx.stroke();
-  } else if (pose === "hurt") {
-    limb(ctx, 0, armY, -14, armY - 18, 11, body);
-    limb(ctx, 0, armY + 4, 8, armY + 18, 10, dark);
-  } else if (pose === "win") {
-    limb(ctx, 0, armY, 10, armY - 42, 11, body); // fist raised
-    limb(ctx, 0, armY + 4, 22, armY + 6, 10, dark);
-    ctx.fillStyle = dark;
-    ctx.beginPath(); ctx.arc(10, armY - 44, 7, 0, Math.PI * 2); ctx.fill();
+  // Arms per pose.
+  const front = 1; // +x is forward in facing space
+  if (f.state === 'block') {
+    limb(ctx, -6, shoulderY + 6, 16, shoulderY + 26, 8, SKIN);
+    limb(ctx, 6, shoulderY + 6, 20, shoulderY + 2, 8, SKIN_DARK);
+    // Shield arc.
+    ctx.strokeStyle = 'rgba(120,180,255,0.9)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(26, shoulderY + 14, 26, -Math.PI * 0.6, Math.PI * 0.55);
+    ctx.stroke();
+  } else if (f.state === 'attack' && f.move === 'jab') {
+    limb(ctx, -4, shoulderY + 6, -12, shoulderY + 24, 8, SKIN_DARK);
+    limb(ctx, 4, shoulderY + 6, 46, shoulderY + 2, 8, SKIN); // extended fist
+    circle(ctx, 48, shoulderY + 2, 6, SKIN);
+  } else if (f.state === 'attack' && f.move === 'heavy') {
+    limb(ctx, -4, shoulderY + 6, -14, headY - 16, 8, SKIN_DARK);
+    limb(ctx, 6, shoulderY + 6, 16, headY - 20, 8, SKIN); // both arms overhead
+    circle(ctx, 16, headY - 22, 7, SKIN);
+  } else if (f.state === 'attack' && f.move === 'special') {
+    limb(ctx, -4, shoulderY + 6, 22, shoulderY + 4, 8, SKIN);
+    limb(ctx, 6, shoulderY + 6, 24, shoulderY + 14, 8, SKIN_DARK);
+    // Glowing wind ball at the palms.
+    const g = ctx.createRadialGradient(34, shoulderY + 8, 2, 34, shoulderY + 8, 20);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.5, 'rgba(160,230,220,0.7)');
+    g.addColorStop(1, 'rgba(160,230,220,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(34, shoulderY + 8, 20, 0, Math.PI * 2);
+    ctx.fill();
+    circle(ctx, 34, shoulderY + 8, 8, '#eafaf7');
+  } else if (f.state === 'win') {
+    limb(ctx, -4, shoulderY + 6, -14, shoulderY + 26, 8, SKIN_DARK);
+    limb(ctx, 6, shoulderY + 6, 14, headY - 24, 8, SKIN); // fist raised
+    circle(ctx, 15, headY - 26, 7, SKIN);
+  } else if (f.state === 'jump') {
+    limb(ctx, -4, shoulderY + 6, -14, shoulderY + 18, 8, SKIN_DARK);
+    limb(ctx, 6, shoulderY + 6, 16, shoulderY + 16, 8, SKIN);
   } else {
-    // idle / walk / jump: guard up, fists near the chin.
-    const swing = pose === "walk" ? Math.sin(frame / 6) * 4 : 0;
-    limb(ctx, 0, armY, 20, armY - 12 + swing, 11, body);
-    limb(ctx, 0, armY + 4, 16, armY + 2 - swing, 10, dark);
+    // Idle / walk / hurt: guard up, forearms in front of the chest.
+    const guard = f.state === 'idle' ? Math.sin(frame * 0.08 + f.x) * 2 : 0;
+    limb(ctx, -4, shoulderY + 6, 12, shoulderY + 14 + guard, 8, SKIN);
+    limb(ctx, 6, shoulderY + 6, 18, shoulderY + 2 + guard, 8, SKIN_DARK);
+    circle(ctx, 19, shoulderY + 2 + guard, 5, SKIN);
   }
 
   // Head.
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.arc(4 + lean * 0.3, headY + bob, 13, 0, Math.PI * 2);
-  ctx.fill();
-  // Kala: red headband with tails. Sari: ponytail.
-  if (d.id === "kala") {
-    ctx.fillStyle = d.accent;
-    ctx.fillRect(-9, headY - 6 + bob, 28, 5);
-    const wave = Math.sin(frame / 8) * 4;
-    limb(ctx, -8, headY - 4 + bob, -22, headY + 6 + bob + wave, 4, d.accent);
+  circle(ctx, 2, headY, headR, SKIN);
+  if (d.name === 'KALA') {
+    // Headband with tails.
+    ctx.fillStyle = d.color;
+    ctx.fillRect(-headR - 2, headY - 8, headR * 2 + 4, 7);
+    const wave = Math.sin(frame * 0.15 + f.x) * 3;
+    limb(ctx, -headR, headY - 4, -headR - 18, headY + 6 + wave, 4, d.color);
+    limb(ctx, -headR, headY - 2, -headR - 14, headY + 14 + wave, 4, d.accent);
+    // Brow + eye.
+    ctx.fillStyle = '#241a2e';
+    ctx.fillRect(4, headY - 4, 6, 2);
   } else {
-    ctx.fillStyle = "#1a1a22";
+    // Hair + ponytail.
+    ctx.fillStyle = HAIR;
     ctx.beginPath();
-    ctx.arc(-6, headY - 6 + bob, 8, 0, Math.PI * 2);
+    ctx.arc(0, headY - 3, headR + 1, Math.PI, 0);
     ctx.fill();
-    const wave = Math.sin(frame / 8) * 5;
-    limb(ctx, -10, headY - 2 + bob, -24, headY + 14 + bob + wave, 5, "#1a1a22");
+    const wave = Math.sin(frame * 0.18 + f.x) * 4;
+    limb(ctx, -headR + 2, headY - 6, -headR - 20, headY + 10 + wave, 5, HAIR);
+    circle(ctx, -headR - 20, headY + 10 + wave, 4, HAIR);
+    ctx.fillStyle = d.accent;
+    ctx.fillRect(-headR - 2, headY - 9, 5, 5);
+    ctx.fillStyle = '#241a2e';
+    ctx.fillRect(5, headY - 4, 5, 2);
   }
-  // Eye.
-  ctx.fillStyle = "#14141a";
-  ctx.beginPath();
-  ctx.arc(10, headY - 2 + bob, 2.5, 0, Math.PI * 2);
-  ctx.fill();
 
   ctx.restore();
 }
