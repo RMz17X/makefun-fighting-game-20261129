@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duel Senja — 2-Player Fighting Game</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="600"></canvas>
+  <div id="title" class="overlay">
+    <h1>DUEL SENJA</h1>
+    <p class="sub">Dua pendekar. Satu halaman candi. Best of 3.</p>
+    <div class="fighters">
+      <div class="card kala"><span class="name">KALA</span><span class="desc">Pendekar Gunung — berat, jangkauan panjang</span></div>
+      <div class="vs">VS</div>
+      <div class="card sari"><span class="name">SARI</span><span class="desc">Penari Angin — cepat, serangan beruntun</span></div>
+    </div>
+    <div class="buttons">
+      <button id="btn-2p">DUEL 2 PEMAIN</button>
+      <button id="btn-cpu">LAWAN CPU (P2)</button>
+    </div>
+    <p class="keys">P1: A/D gerak · W lompat · S block · F jab · G tendang · H berat · J special<br>
+    P2: ←/→ gerak · ↑ lompat · ↓ block · , jab · . tendang · / berat · ' special</p>
+  </div>
+  <div id="end" class="overlay hidden">
+    <h1 id="end-text">KALA MENANG!</h1>
+    <p class="sub" id="end-sub"></p>
+    <div class="buttons">
+      <button id="btn-rematch">REMATCH</button>
+      <button id="btn-menu">MENU</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
